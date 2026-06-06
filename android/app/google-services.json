@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "150717006819",
+    "project_id": "weapon-detection-system-ad934",
+    "storage_bucket": "weapon-detection-system-ad934.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:150717006819:android:aa4580f234d62ff675d6d6",
+        "android_client_info": {
+          "package_name": "com.example.weapon_detection_system"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxLqrYsgRfYX5_jFduESvwvzELZGdFtbg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:150717006819:android:99f01b978b8ca9b075d6d6",
+        "android_client_info": {
+          "package_name": "com.weapondetection.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxLqrYsgRfYX5_jFduESvwvzELZGdFtbg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,93 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'screens/login_screen.dart';
+import 'firebase_options.dart';
+
+// Background FCM handler — only used on Android/iOS (not supported on web).
+@pragma('vm:entry-point')
+Future<void> _fcmBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Background message handler is not supported on web.
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(_fcmBackgroundHandler);
+  }
+
+  String? firebaseError;
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    firebaseError = e.toString();
+  }
+
+  runApp(WeaponDetectionApp(firebaseError: firebaseError));
+}
+
+class WeaponDetectionApp extends StatelessWidget {
+  final String? firebaseError;
+  const WeaponDetectionApp({super.key, this.firebaseError});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Weapon Detection System',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0D1117),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFFE53935),
+        ),
+      ),
+      home: firebaseError != null
+          ? _FirebaseErrorScreen(error: firebaseError!)
+          : const LoginScreen(),
+    );
+  }
+}
+
+class _FirebaseErrorScreen extends StatelessWidget {
+  final String error;
+  const _FirebaseErrorScreen({required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0D1117),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline,
+                  color: Color(0xFFE53935), size: 60),
+              const SizedBox(height: 16),
+              const Text(
+                'Firebase Init Failed',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: Color(0xFF8B949E), fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

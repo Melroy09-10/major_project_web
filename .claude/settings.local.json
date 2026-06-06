@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(flutter analyze *)",
+      "Bash(pip --version)",
+      "Bash(pip show *)",
+      "Bash(python -c \"import ultralytics; print\\('ultralytics OK', ultralytics.__version__\\)\")",
+      "Bash(python -c \"import mediapipe; print\\('mediapipe OK', mediapipe.__version__\\)\")",
+      "Bash(python -c \"import cv2; print\\('opencv OK', cv2.__version__\\)\")",
+      "Bash(python -c \"import firebase_admin; print\\('firebase_admin OK', firebase_admin.__version__\\)\")",
+      "Bash(pip install *)",
+      "Bash(python -m py_compile config.py)",
+      "Bash(python -m py_compile detector.py)",
+      "Bash(python -m py_compile pose_estimator.py)",
+      "Bash(python -m py_compile threat_classifier.py)",
+      "Bash(python -m py_compile renderer.py)",
+      "Bash(python -c ' *)",
+      "Bash(flutter pub *)",
+      "PowerShell(Remove-Item *)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('main.py'\\).read\\(\\)\\); ast.parse\\(open\\('config.py'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('alert_manager.py'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('main.py'\\).read\\(\\)\\); print\\('main.py OK'\\)\")",
+      "Bash(python -c \"import ast; [ast.parse\\(open\\(f\\).read\\(\\)\\) or print\\(f'OK  {f}'\\) for f in ['main.py','detector.py','alert_manager.py','config.py']]\")",
+      "Bash(flutter build *)",
+      "Bash(pip list *)",
+      "Bash(python generate_diagram.py)",
+      "Bash(python -c \"from PIL import Image; img = Image.open\\('system_architecture.png'\\); print\\(f'Size: {img.size[0]}x{img.size[1]}px  |  Mode: {img.mode}  |  File: system_architecture.png'\\)\")",
+      "Bash(python generate_usecase.py)",
+      "Bash(python -c \"from PIL import Image; img = Image.open\\('usecase_diagram.png'\\); print\\(f'Size: {img.size[0]}x{img.size[1]}px'\\)\")",
+      "Bash(python generate_flowchart.py)",
+      "Bash(python -c \"from PIL import Image; img=Image.open\\('flowchart.png'\\); print\\(f'Size: {img.size[0]}x{img.size[1]}px'\\)\")",
+      "Bash(python generate_sequence.py)",
+      "Bash(python -c \"from PIL import Image; img=Image.open\\('sequence_diagram.png'\\); print\\(f'Size: {img.size[0]}x{img.size[1]}px'\\)\")",
+      "Bash(flutter run *)",
+      "Bash(Remove-Item -Recurse -Force \"E:\\\\New folder\\\\weapon_detection_app\\\\build\\\\windows\\\\x64\\\\plugins\" -ErrorAction SilentlyContinue)",
+      "Bash(Remove-Item -Recurse -Force \"E:\\\\New folder\\\\weapon_detection_app\\\\build\\\\windows\\\\x64\\\\flutter\\\\Debug\" -ErrorAction SilentlyContinue)",
+      "Bash(Write-Host \"Cleaned stale PDB artifacts\")",
+      "PowerShell(Get-Process *)",
+      "PowerShell(Set-Content *)"
+    ]
+  }
+}
