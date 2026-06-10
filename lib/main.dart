@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'firebase_options.dart';
+import 'services/backend_service.dart';
 
 // Background FCM handler — only used on Android/iOS (not supported on web).
 @pragma('vm:entry-point')
@@ -14,7 +16,6 @@ Future<void> _fcmBackgroundHandler(RemoteMessage message) async {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Background message handler is not supported on web.
   if (!kIsWeb) {
     FirebaseMessaging.onBackgroundMessage(_fcmBackgroundHandler);
   }
@@ -31,9 +32,36 @@ void main() async {
   runApp(WeaponDetectionApp(firebaseError: firebaseError));
 }
 
-class WeaponDetectionApp extends StatelessWidget {
+class WeaponDetectionApp extends StatefulWidget {
   final String? firebaseError;
   const WeaponDetectionApp({super.key, this.firebaseError});
+
+  @override
+  State<WeaponDetectionApp> createState() => _WeaponDetectionAppState();
+}
+
+class _WeaponDetectionAppState extends State<WeaponDetectionApp>
+    with WidgetsBindingObserver {
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Kill the Python backend when the app window is closed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      BackendService.stopAll();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,9 +74,9 @@ class WeaponDetectionApp extends StatelessWidget {
           primary: Color(0xFFE53935),
         ),
       ),
-      home: firebaseError != null
-          ? _FirebaseErrorScreen(error: firebaseError!)
-          : const LoginScreen(),
+      home: widget.firebaseError != null
+          ? _FirebaseErrorScreen(error: widget.firebaseError!)
+          : const SplashScreen(),   // ← SplashScreen handles backend auto-start
     );
   }
 }

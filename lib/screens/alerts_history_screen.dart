@@ -1,11 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+const _kEvidenceBase = 'http://127.0.0.1:8765/evidence';
+
+String _evidenceImageUrl(String storedPath) {
+  if (storedPath.isEmpty) return '';
+  final name = storedPath.replaceAll('\\', '/').split('/').last;
+  return '$_kEvidenceBase/images/$name';
+}
+
+String _annotatedImageUrl(String storedPath) {
+  if (storedPath.isEmpty) return '';
+  final name = storedPath.replaceAll('\\', '/').split('/').last;
+  return '$_kEvidenceBase/annotated_images/$name';
+}
+
 const _kBlue = Color(0xFF2979FF);
 const _kGreen = Color(0xFF3FB950);
 const _kYellow = Color(0xFFF0A500);
 const _kOrange = Color(0xFFE15F00);
 const _kRed = Color(0xFFE53935);
+
+String _formatTime(String iso) {
+  try {
+    final dt = DateTime.parse(iso).toLocal();
+    final h  = dt.hour.toString().padLeft(2, '0');
+    final m  = dt.minute.toString().padLeft(2, '0');
+    final s  = dt.second.toString().padLeft(2, '0');
+    const months = [
+      'Jan','Feb','Mar','Apr','May','Jun',
+      'Jul','Aug','Sep','Oct','Nov','Dec',
+    ];
+    return '${months[dt.month - 1]} ${dt.day}, ${dt.year}  $h:$m:$s';
+  } catch (_) {
+    return iso;
+  }
+}
 
 class AlertsHistoryScreen extends StatefulWidget {
   const AlertsHistoryScreen({super.key});
@@ -46,21 +76,6 @@ class _AlertsHistoryScreenState extends State<AlertsHistoryScreen> {
     }
   }
 
-  String _formatTime(String iso) {
-    try {
-      final dt = DateTime.parse(iso).toLocal();
-      final h  = dt.hour.toString().padLeft(2, '0');
-      final m  = dt.minute.toString().padLeft(2, '0');
-      final s  = dt.second.toString().padLeft(2, '0');
-      const months = [
-        'Jan','Feb','Mar','Apr','May','Jun',
-        'Jul','Aug','Sep','Oct','Nov','Dec',
-      ];
-      return '${months[dt.month - 1]} ${dt.day}, ${dt.year}  $h:$m:$s';
-    } catch (_) {
-      return iso;
-    }
-  }
 
   Future<void> _markResolved(String docId, bool current) async {
     await _firestore
@@ -115,13 +130,16 @@ class _AlertsHistoryScreenState extends State<AlertsHistoryScreen> {
       final camera   = (d['cameraName']   as String? ?? '').toLowerCase();
       final location = (d['location']     as String? ?? '').toLowerCase();
 
+      final personId = (d['personId'] as String? ?? '').toLowerCase();
+
       final passLevel = _filterLevel == 'All' ||
           level == _filterLevel.toLowerCase();
       final passSearch = _searchQuery.isEmpty ||
-          weapon.contains(_searchQuery)   ||
-          camera.contains(_searchQuery)   ||
-          location.contains(_searchQuery) ||
-          level.contains(_searchQuery);
+          weapon.contains(_searchQuery)    ||
+          camera.contains(_searchQuery)    ||
+          location.contains(_searchQuery)  ||
+          level.contains(_searchQuery)     ||
+          personId.contains(_searchQuery);
 
       return passLevel && passSearch;
     }).toList();
@@ -421,6 +439,9 @@ class _AlertCard extends StatelessWidget {
     final camera      = data['camera']      as String? ?? '';
     final confidence  = data['confidence']  as num?;
     final resolved    = data['resolved']    as bool? ?? false;
+    final personId    = data['personId']    as String?;
+    final imgPath     = data['imagePath']   as String? ?? '';
+    final hasEvidence = imgPath.trim().isNotEmpty;
 
     return GestureDetector(
       onTap: () => _showDetail(context),
@@ -564,6 +585,13 @@ class _AlertCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             child: Row(
               children: [
+                if (personId != null) ...[
+                  _InfoChip(
+                    icon: Icons.person_pin_outlined,
+                    label: personId,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _InfoChip(
                   icon: Icons.layers_outlined,
                   label: floor,
@@ -584,6 +612,45 @@ class _AlertCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // ── Evidence thumbnail ────────────────────────────────────────────
+          if (hasEvidence)
+            GestureDetector(
+              onTap: () => _showDetail(context),
+              child: Container(
+                width: double.infinity,
+                height: 120,
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF30363D)),
+                ),
+                clipBehavior: Clip.hardEdge,
+                child: Image.network(
+                  _evidenceImageUrl(imgPath),
+                  fit: BoxFit.cover,
+                  loadingBuilder: (_, child, progress) =>
+                      progress == null
+                          ? child
+                          : const Center(
+                              child: SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _kBlue),
+                              ),
+                            ),
+                  errorBuilder: (_, __, ___) => Container(
+                    color: const Color(0xFF0D1117),
+                    child: const Center(
+                      child: Icon(Icons.broken_image_outlined,
+                          color: Color(0xFF484F58), size: 32),
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
           // ── Actions ───────────────────────────────────────────────────────
           Container(
@@ -659,14 +726,19 @@ class _AlertDetailDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final weapon      = data['weaponType']   as String? ?? '—';
-    final threat      = data['threatLevel']  as String? ?? '—';
-    final cameraName  = data['cameraName']   as String? ?? '—';
-    final floor       = data['floor']        as String? ?? '—';
-    final camera      = data['camera']       as String? ?? '—';
-    final location    = data['location']     as String? ?? '—';
-    final confidence  = data['confidence']   as num?;
-    final resolved    = data['resolved']     as bool? ?? false;
+    final weapon      = data['weaponType']          as String? ?? '—';
+    final threat      = data['threatLevel']         as String? ?? '—';
+    final cameraName  = data['cameraName']          as String? ?? '—';
+    final floor       = data['floor']               as String? ?? '—';
+    final camera      = data['camera']              as String? ?? '—';
+    final location    = data['location']            as String? ?? '—';
+    final confidence  = data['confidence']          as num?;
+    final resolved    = data['resolved']            as bool? ?? false;
+    final personId    = data['personId']            as String?;
+    final firstSeen   = data['firstSeen']           as String?;
+    final imgPath     = data['imagePath']           as String? ?? '';
+    final annPath     = data['annotatedImagePath']  as String? ?? '';
+    final hasEvidence = imgPath.trim().isNotEmpty;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -754,9 +826,23 @@ class _AlertDetailDialog extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
+                        if (personId != null) ...[
+                          _DetailRow(
+                              icon: Icons.person_pin_outlined,
+                              label: 'Person ID',
+                              value: personId),
+                          const _Divider(),
+                        ],
+                        if (firstSeen != null) ...[
+                          _DetailRow(
+                              icon: Icons.timer_outlined,
+                              label: 'First Seen',
+                              value: _formatTime(firstSeen)),
+                          const _Divider(),
+                        ],
                         _DetailRow(
                             icon: Icons.access_time_outlined,
-                            label: 'Detected',
+                            label: 'Alert Time',
                             value: formattedTime),
                         const _Divider(),
                         _DetailRow(
@@ -796,6 +882,61 @@ class _AlertDetailDialog extends StatelessWidget {
                       ],
                     ),
                   ),
+
+                  // Evidence image
+                  if (hasEvidence) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Icon(Icons.photo_outlined,
+                            size: 13, color: Color(0xFF8B949E)),
+                        const SizedBox(width: 6),
+                        const Text('Evidence Image',
+                            style: TextStyle(
+                                color: Color(0xFF8B949E),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        _annotatedImageUrl(annPath).isNotEmpty
+                            ? _annotatedImageUrl(annPath)
+                            : _evidenceImageUrl(imgPath),
+                        fit: BoxFit.cover,
+                        loadingBuilder: (_, child, progress) =>
+                            progress == null
+                                ? child
+                                : const SizedBox(
+                                    height: 160,
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                          color: _kBlue),
+                                    ),
+                                  ),
+                        errorBuilder: (_, __, ___) => Container(
+                          height: 80,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D1117),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: const Color(0xFF30363D)),
+                          ),
+                          child: const Center(
+                            child: Text(
+                              'Image unavailable — backend server must be running',
+                              style: TextStyle(
+                                  color: Color(0xFF8B949E),
+                                  fontSize: 11),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -36,7 +36,9 @@
       "Bash(Remove-Item -Recurse -Force \"E:\\\\New folder\\\\weapon_detection_app\\\\build\\\\windows\\\\x64\\\\flutter\\\\Debug\" -ErrorAction SilentlyContinue)",
       "Bash(Write-Host \"Cleaned stale PDB artifacts\")",
       "PowerShell(Get-Process *)",
-      "PowerShell(Set-Content *)"
+      "PowerShell(Set-Content *)",
+      "PowerShell(cd \"E:\\\\New folder\\\\weapon_detection_app\"; \\(Get-Content lib\\\\screens\\\\video_detection_screen.dart\\).Count)",
+      "Bash(flutter --version)"
     ]
   }
 }

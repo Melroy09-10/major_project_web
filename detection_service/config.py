@@ -12,7 +12,14 @@ VIDEO_DIR       = os.path.join(EVIDENCE_DIR, 'video_clips')
 # ── Firebase ──────────────────────────────────────────────────────────────────
 FIREBASE_CREDENTIALS    = os.path.join(SERVICE_DIR, 'serviceAccountKey.json')
 COLLECTION_ALERTS       = 'alerts'
+COLLECTION_EVIDENCE     = 'evidence'
+COLLECTION_CASES        = 'cases'
+COLLECTION_LOCATIONS    = 'locations'   # camera locations managed by admin
 SYSTEM_DOC              = ('system', 'status')   # collection, document
+
+# ── Case grouping ─────────────────────────────────────────────────────────────
+CASE_TIMEOUT_SECONDS  = 60   # close case after this many seconds without a weapon
+MAX_EVIDENCE_PER_CASE = 6    # keep only the N highest-confidence images per case
 
 # ── Models ────────────────────────────────────────────────────────────────────
 # Place your custom weapon model here. If absent, COCO model is used
@@ -102,3 +109,10 @@ THREAT_COLORS = {
 # ── No-weapon clear delay ─────────────────────────────────────────────────────
 # How many consecutive no-weapon frames before threat is cleared
 NO_WEAPON_CLEAR_FRAMES = TARGET_FPS * 2   # 2 seconds
+
+# ── Auto-start ────────────────────────────────────────────────────────────────
+# Index into the CAMERAS list above (0-based).
+# When set, main.py skips the interactive camera selection and starts immediately.
+# Change this to the camera you want to use by default, e.g. 1 = Camera 2.
+# Set to None to show the selection menu on every startup.
+AUTO_CAMERA_INDEX = 0   # default: Floor 1 - Camera 1 / Main Entrance

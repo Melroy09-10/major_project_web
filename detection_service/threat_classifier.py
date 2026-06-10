@@ -18,46 +18,54 @@ def _dist(p1, p2):
     return float(np.linalg.norm(np.array(p1[:2]) - np.array(p2[:2])))
 
 
-def _midpoint(p1, p2):
-    if p1 is None or p2 is None:
-        return None
-    return ((p1[0] + p2[0]) // 2, (p1[1] + p2[1]) // 2)
+def _box_contains_point(box, pt):
+    """True if (px, py) is inside [x1,y1,x2,y2]."""
+    if pt is None:
+        return False
+    x1, y1, x2, y2 = box
+    return x1 <= pt[0] <= x2 and y1 <= pt[1] <= y2
+
+
+def _boxes_overlap(a, b):
+    """True if two [x1,y1,x2,y2] boxes have any intersection."""
+    return (a[0] < b[2] and a[2] > b[0] and
+            a[1] < b[3] and a[3] > b[1])
 
 
 class ThreatClassifier:
     """
     Classifies threat level using weapon detections + body pose.
 
-    Low      — weapon visible, passive posture (weapon not in hand)
-    Medium   — weapon held in hand (near wrist)
+    Low      — weapon visible, NOT in hand (person nearby but passive)
+    Medium   — weapon held in hand (near wrist OR wrist inside weapon bbox)
     High     — weapon raised above shoulder OR arm extended with weapon
-    Critical — weapon aimed (at face level) OR attack/charge posture
+    Critical — weapon aimed at face level OR attack/charge posture
+
+    Partial-occlusion robustness:
+      _weapon_in_hand() uses THREE methods so weapons held close to the body
+      (possibly partially occluded) are still detected as in-hand:
+        1. Center-to-wrist distance (generous threshold: 12% of frame width)
+        2. Wrist keypoint is INSIDE the weapon bounding box
+        3. Weapon bbox overlaps with the forearm region (elbow→wrist segment)
     """
 
     def classify(self, weapon_detections, persons, frame_w, frame_h):
         """
-        Returns (threat_level: str | None, threat_person_idx: int | None)
+        Returns (threat_level: str | None, threat_person_idx: int | None).
         threat_level is None when no weapon detected.
-        threat_person_idx is the index in `persons` closest to the weapon.
         """
         if not weapon_detections:
             return None, None
 
-        weapon   = weapon_detections[0]
+        weapon = weapon_detections[0]
         wx1, wy1, wx2, wy2 = weapon['bbox']
-        w_cx = (wx1 + wx2) // 2
-        w_cy = (wy1 + wy2) // 2
-        weapon_center = (w_cx, w_cy)
+        weapon_center = ((wx1 + wx2) // 2, (wy1 + wy2) // 2)
 
-        # Find the person closest to the weapon
         person, person_idx = self._closest_person(persons, weapon_center)
 
         if person is None:
-            # Weapon detected but no person in frame
             return THREAT_MEDIUM, None
 
-        from pose_estimator import PoseEstimator
-        # Use a helper accessor instead of PoseEstimator instance
         def kpt(idx):
             conf = person['confidences'][idx]
             if conf < 0.3:
@@ -77,11 +85,17 @@ class ThreatClassifier:
 
         # ── Feature checks ──────────────────────────────────────────────────
 
-        weapon_in_hand  = self._weapon_in_hand(weapon_center, l_wrist, r_wrist, frame_w)
-        weapon_raised   = self._weapon_raised(w_cy, l_shoulder, r_shoulder)
-        arm_extended    = self._arm_extended(l_wrist, r_wrist, l_elbow, r_elbow, l_shoulder, r_shoulder)
-        weapon_at_face  = self._weapon_at_face_level(w_cy, nose, frame_h)
-        charge_posture  = self._charging_posture(nose, l_shoulder, r_shoulder, l_hip, r_hip, frame_w)
+        weapon_in_hand = self._weapon_in_hand(
+            weapon['bbox'], weapon_center,
+            l_wrist, r_wrist, l_elbow, r_elbow, frame_w,
+        )
+        weapon_raised  = self._weapon_raised(wy1, wy2, l_shoulder, r_shoulder)
+        arm_extended   = self._arm_extended(
+            l_wrist, r_wrist, l_elbow, r_elbow, l_shoulder, r_shoulder)
+        weapon_at_face = self._weapon_at_face_level(
+            weapon_center[1], nose, frame_h)
+        charge_posture = self._charging_posture(
+            nose, l_shoulder, r_shoulder, l_hip, r_hip, frame_w)
 
         # ── Classification ──────────────────────────────────────────────────
 
@@ -113,20 +127,53 @@ class ThreatClassifier:
                 best_idx = i
         return persons[best_idx], best_idx
 
-    def _weapon_in_hand(self, weapon_center, l_wrist, r_wrist, frame_w):
-        threshold = frame_w * 0.08   # 8 % of frame width
+    def _weapon_in_hand(self, weapon_bbox, weapon_center,
+                        l_wrist, r_wrist, l_elbow, r_elbow, frame_w):
+        """
+        Three complementary checks for weapon-in-hand detection.
+        Any one match returns True so partially-occluded weapons still count.
+        """
+        wx1, wy1, wx2, wy2 = weapon_bbox
+
+        # 1. Distance from weapon center to either wrist (generous threshold).
+        threshold = frame_w * 0.12   # 12% — wider than before (was 8%)
         dl = _dist(weapon_center, l_wrist[:2] if l_wrist else None)
         dr = _dist(weapon_center, r_wrist[:2] if r_wrist else None)
-        return min(dl, dr) < threshold
+        if min(dl, dr) < threshold:
+            return True
 
-    def _weapon_raised(self, weapon_y, l_shoulder, r_shoulder):
+        # 2. Wrist keypoint is INSIDE the weapon bounding box.
+        #    Handles: weapon partially covers the hand (held very close).
+        for wrist in (l_wrist, r_wrist):
+            if _box_contains_point(weapon_bbox, wrist):
+                return True
+
+        # 3. Weapon bbox overlaps with the forearm segment region.
+        #    Build a loose bounding box around [elbow → wrist] for each arm.
+        for wrist, elbow in ((l_wrist, l_elbow), (r_wrist, r_elbow)):
+            if wrist is None or elbow is None:
+                continue
+            pad = max(20, int(frame_w * 0.04))
+            fx1 = min(wrist[0], elbow[0]) - pad
+            fy1 = min(wrist[1], elbow[1]) - pad
+            fx2 = max(wrist[0], elbow[0]) + pad
+            fy2 = max(wrist[1], elbow[1]) + pad
+            if _boxes_overlap(weapon_bbox, [fx1, fy1, fx2, fy2]):
+                return True
+
+        return False
+
+    def _weapon_raised(self, wy1, wy2, l_shoulder, r_shoulder):
+        """Weapon is above shoulder line (top of weapon box above shoulders)."""
         ys = [p[1] for p in [l_shoulder, r_shoulder] if p and p[2] > 0.4]
         if not ys:
             return False
         shoulder_y = sum(ys) / len(ys)
-        return weapon_y < shoulder_y    # weapon is above shoulder line
+        weapon_top = wy1   # use top edge of weapon box — more sensitive
+        return weapon_top < shoulder_y
 
-    def _arm_extended(self, l_wrist, r_wrist, l_elbow, r_elbow, l_shoulder, r_shoulder):
+    def _arm_extended(self, l_wrist, r_wrist, l_elbow, r_elbow,
+                      l_shoulder, r_shoulder):
         for wrist, elbow, shoulder in [
             (l_wrist, l_elbow, l_shoulder),
             (r_wrist, r_elbow, r_shoulder),
@@ -138,20 +185,17 @@ class ThreatClassifier:
             direct = _dist(shoulder[:2], wrist[:2])
             if upper + lower < 1:
                 continue
-            if direct / (upper + lower) > 0.85:    # arm mostly straight
+            if direct / (upper + lower) > 0.82:   # slightly relaxed (was 0.85)
                 return True
         return False
 
-    def _weapon_at_face_level(self, weapon_y, nose, frame_h):
+    def _weapon_at_face_level(self, weapon_cy, nose, frame_h):
         if nose is None:
             return False
-        return abs(weapon_y - nose[1]) < frame_h * 0.12
+        return abs(weapon_cy - nose[1]) < frame_h * 0.14   # slightly wider (was 0.12)
 
-    def _charging_posture(self, nose, l_shoulder, r_shoulder, l_hip, r_hip, frame_w):
-        """
-        Detect forward lean / lunge: nose x-position significantly offset
-        from the shoulder midpoint (person leaning aggressively forward).
-        """
+    def _charging_posture(self, nose, l_shoulder, r_shoulder,
+                          l_hip, r_hip, frame_w):
         if nose is None:
             return False
         sh_xs = [p[0] for p in [l_shoulder, r_shoulder] if p and p[2] > 0.4]

@@ -24,7 +24,8 @@ class _LiveCameraScreenState extends State<LiveCameraScreen>
   final _db = FirebaseFirestore.instance;
 
   // Configurable stream URL — default localhost (works when Python runs on same machine).
-  String _streamUrl = 'http://127.0.0.1:8765/';
+  String _streamUrl  = 'http://127.0.0.1:8765/';
+  bool   _monitoring = true;   // when false, video polling is paused to save CPU
 
   late AnimationController _pulseCtrl;
   late Animation<double>   _pulseAnim;
@@ -192,40 +193,81 @@ class _LiveCameraScreenState extends State<LiveCameraScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Stream URL bar ─────────────────────────────────────
-                  GestureDetector(
-                    onTap: _editStreamUrl,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _kCard,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: _kBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.dns_outlined,
-                              color: Color(0xFF8B949E), size: 15),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _streamUrl,
-                              style: const TextStyle(
-                                  color: Color(0xFF8B949E), fontSize: 12),
-                              overflow: TextOverflow.ellipsis,
+                  // ── Stream URL bar + monitoring toggle ─────────────────
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: _editStreamUrl,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: _kCard,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: _kBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.dns_outlined,
+                                    color: Color(0xFF8B949E), size: 15),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _streamUrl,
+                                    style: const TextStyle(
+                                        color: Color(0xFF8B949E),
+                                        fontSize: 12),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const Icon(Icons.edit_outlined,
+                                    color: Color(0xFF484F58), size: 15),
+                              ],
                             ),
                           ),
-                          const Icon(Icons.edit_outlined,
-                              color: Color(0xFF484F58), size: 15),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      // Pause / Resume monitoring button
+                      Tooltip(
+                        message: _monitoring
+                            ? 'Pause live feed (saves CPU)'
+                            : 'Resume live feed',
+                        child: GestureDetector(
+                          onTap: () =>
+                              setState(() => _monitoring = !_monitoring),
+                          child: Container(
+                            width: 42, height: 42,
+                            decoration: BoxDecoration(
+                              color: _monitoring
+                                  ? _kGreen.withValues(alpha: 0.12)
+                                  : _kCard,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _monitoring
+                                    ? _kGreen.withValues(alpha: 0.5)
+                                    : _kBorder,
+                              ),
+                            ),
+                            child: Icon(
+                              _monitoring
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: _monitoring
+                                  ? _kGreen
+                                  : const Color(0xFF8B949E),
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 14),
 
                   // ── Live video feed from Python ────────────────────────
-                  _LiveFeedWidget(url: _streamUrl),
+                  _LiveFeedWidget(url: _streamUrl, paused: !_monitoring),
                   const SizedBox(height: 14),
 
                   // ── Live status banner ─────────────────────────────────
@@ -303,7 +345,8 @@ class _LiveCameraScreenState extends State<LiveCameraScreen>
 
 class _LiveFeedWidget extends StatefulWidget {
   final String url;
-  const _LiveFeedWidget({required this.url});
+  final bool   paused;
+  const _LiveFeedWidget({required this.url, this.paused = false});
 
   @override
   State<_LiveFeedWidget> createState() => _LiveFeedWidgetState();
@@ -322,19 +365,34 @@ class _LiveFeedWidgetState extends State<_LiveFeedWidget> {
   void initState() {
     super.initState();
     _lastUrl = widget.url;
-    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) => _fetchFrame());
+    if (!widget.paused) _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(
+        const Duration(milliseconds: 50), (_) => _fetchFrame());
   }
 
   @override
   void didUpdateWidget(_LiveFeedWidget old) {
     super.didUpdateWidget(old);
+    // URL changed — reset client and connection state.
     if (widget.url != _lastUrl) {
-      // URL changed — reset client and connection state.
       _client.close();
       _client    = http.Client();
       _lastUrl   = widget.url;
       _connected = false;
       _frame     = null;
+    }
+    // Pause / resume the polling timer.
+    if (widget.paused != old.paused) {
+      if (widget.paused) {
+        _timer?.cancel();
+        _timer = null;
+      } else {
+        _startTimer();
+      }
     }
   }
 
@@ -379,16 +437,65 @@ class _LiveFeedWidgetState extends State<_LiveFeedWidget> {
         ),
       ),
       clipBehavior: Clip.hardEdge,
-      child: _connected && _frame != null
-          ? AspectRatio(
-              aspectRatio: 16 / 9,
+      child: widget.paused
+          ? _pausedOverlay()
+          : (_connected && _frame != null
+              ? AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.memory(
+                    _frame!,
+                    gaplessPlayback: true,
+                    fit: BoxFit.contain,
+                  ),
+                )
+              : _placeholder()),
+    );
+  }
+
+  Widget _pausedOverlay() {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Show last frame dimmed behind the overlay (if we have one)
+          if (_frame != null)
+            ColorFiltered(
+              colorFilter: const ColorFilter.mode(
+                Color(0x99000000), BlendMode.darken),
               child: Image.memory(
                 _frame!,
                 gaplessPlayback: true,
                 fit: BoxFit.contain,
               ),
-            )
-          : _placeholder(),
+            ),
+          // Paused badge
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xCC0D1117),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF30363D)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.pause_circle_outline,
+                      color: Color(0xFF8B949E), size: 22),
+                  SizedBox(width: 10),
+                  Text('Live feed paused',
+                      style: TextStyle(
+                          color: Color(0xFF8B949E),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -643,6 +750,20 @@ class _LatestDetectionCard extends StatelessWidget {
             ),
             child: Column(
               children: [
+                if (data['personId'] != null) ...[
+                  _DetailRow(
+                      icon: Icons.person_pin_outlined,
+                      label: 'Person ID',
+                      value: data['personId'] as String),
+                  const SizedBox(height: 8),
+                ],
+                if (data['firstSeen'] != null) ...[
+                  _DetailRow(
+                      icon: Icons.access_time_outlined,
+                      label: 'First Seen',
+                      value: fmtTime(data['firstSeen'] as String?)),
+                  const SizedBox(height: 8),
+                ],
                 _DetailRow(
                     icon: Icons.videocam_outlined,
                     label: 'Camera',
@@ -772,6 +893,7 @@ class _HistoryTile extends StatelessWidget {
     final ts         = data['timestamp']   as String? ?? '';
     final confidence = data['confidence']  as num?;
     final resolved   = data['resolved']    as bool? ?? false;
+    final personId   = data['personId']    as String?;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -821,7 +943,11 @@ class _HistoryTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  [floor, camera].where((s) => s.isNotEmpty).join('  •  '),
+                  [
+                    ?personId,
+                    floor,
+                    camera,
+                  ].where((s) => s.isNotEmpty).join('  •  '),
                   style: const TextStyle(
                       color: Color(0xFF8B949E), fontSize: 11),
                 ),

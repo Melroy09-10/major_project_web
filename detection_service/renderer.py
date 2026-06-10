@@ -40,26 +40,100 @@ class Renderer:
 
     # ── Weapon box ───────────────────────────────────────────────────────────
 
-    def draw_weapon_box(self, frame, bbox, weapon_class, confidence):
+    def draw_weapon_box(self, frame, bbox, weapon_class, confidence, track_id=None):
         x1, y1, x2, y2 = bbox
 
-        # Bold red rectangle (req 2)
+        # Semi-transparent red fill so the box is visible even when partially
+        # covered by the person's body.
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (x1, y1), (x2, y2), _RED, -1)
+        cv2.addWeighted(overlay, 0.18, frame, 0.82, 0, frame)
+
+        # Bold red border
         cv2.rectangle(frame, (x1, y1), (x2, y2), _RED, 3, cv2.LINE_AA)
 
-        # "!! WEAPON DETECTED (97%)" label above box (req 3)
-        label = f"!! WEAPON DETECTED ({confidence:.0%})"
-        self._put_label(frame, label, x1, y1, _RED, scale=0.55, bold=True)
+        # Corner brackets (visually distinct from person box)
+        blen = max(10, min(20, (x2 - x1) // 4, (y2 - y1) // 4))
+        for cx, cy, dx, dy in [
+            (x1, y1,  1,  1), (x2, y1, -1,  1),
+            (x1, y2,  1, -1), (x2, y2, -1, -1),
+        ]:
+            cv2.line(frame, (cx, cy), (cx + dx * blen, cy), _RED, 4, cv2.LINE_AA)
+            cv2.line(frame, (cx, cy), (cx, cy + dy * blen), _RED, 4, cv2.LINE_AA)
 
-        # Weapon type tag below box
-        self._put_label(frame, weapon_class, x1, y2, (60, 60, 200), scale=0.48)
+        # Label above box — includes track ID so you can confirm it stays stable
+        id_tag = f" #{track_id}" if track_id is not None else ""
+        label  = f"!! {weapon_class.upper()}{id_tag} ({confidence:.0%})"
+        self._put_label(frame, label, x1, y1, _RED, scale=0.55, bold=True)
 
         return frame
 
+    # ── Weapon → hand connection line ────────────────────────────────────────
+
+    def draw_weapon_connection(self, frame, weapon_bbox, person):
+        """
+        Draw a dashed line from the weapon centre to the nearest wrist keypoint.
+        Visually shows which hand is holding the weapon.
+        """
+        wx1, wy1, wx2, wy2 = weapon_bbox
+        wc = ((wx1 + wx2) // 2, (wy1 + wy2) // 2)
+
+        kpts  = person['keypoints']
+        confs = person['confidences']
+
+        best_pt   = None
+        best_dist = float('inf')
+        for idx in (9, 10):   # LEFT_WRIST, RIGHT_WRIST
+            if confs[idx] < 0.25:
+                continue
+            pt = (int(kpts[idx][0]), int(kpts[idx][1]))
+            d  = ((pt[0] - wc[0]) ** 2 + (pt[1] - wc[1]) ** 2) ** 0.5
+            if d < best_dist:
+                best_dist = d
+                best_pt   = pt
+
+        if best_pt is None:
+            return frame
+
+        # Draw dashed line
+        self._dashed_line(frame, wc, best_pt, _RED, thickness=2, gap=8)
+        # Highlight the wrist
+        cv2.circle(frame, best_pt, 8, _RED, 2, cv2.LINE_AA)
+        cv2.circle(frame, best_pt, 3, _RED, -1, cv2.LINE_AA)
+
+        return frame
+
+    def _dashed_line(self, frame, pt1, pt2, color, thickness=2, gap=10):
+        """Draw a dashed line between two points."""
+        import math as _math
+        dx = pt2[0] - pt1[0]
+        dy = pt2[1] - pt1[1]
+        length = _math.hypot(dx, dy)
+        if length < 1:
+            return
+        segments = int(length / gap)
+        if segments < 1:
+            cv2.line(frame, pt1, pt2, color, thickness, cv2.LINE_AA)
+            return
+        for i in range(0, segments, 2):
+            x1 = int(pt1[0] + dx * i / segments)
+            y1 = int(pt1[1] + dy * i / segments)
+            x2 = int(pt1[0] + dx * min(i + 1, segments) / segments)
+            y2 = int(pt1[1] + dy * min(i + 1, segments) / segments)
+            cv2.line(frame, (x1, y1), (x2, y2), color, thickness, cv2.LINE_AA)
+
     # ── Threat person box ────────────────────────────────────────────────────
 
-    def draw_person_box(self, frame, person):
+    def draw_person_box(self, frame, person, person_id=None):
         x1, y1, x2, y2 = person['bbox']
+        # Semi-transparent red fill on person holding weapon
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (x1, y1), (x2, y2), CLR_PERSON_BOX, -1)
+        cv2.addWeighted(overlay, 0.08, frame, 0.92, 0, frame)
         cv2.rectangle(frame, (x1, y1), (x2, y2), CLR_PERSON_BOX, 2, cv2.LINE_AA)
+        label = f'ARMED  P-{person_id}' if person_id is not None else 'ARMED'
+        self._put_label(frame, label, x1, y1, CLR_PERSON_BOX,
+                        scale=0.45, bold=True)
         return frame
 
     # ── Top info banner ───────────────────────────────────────────────────────

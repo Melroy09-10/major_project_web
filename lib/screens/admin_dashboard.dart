@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
 import 'login_screen.dart';
 import 'manage_guards_screen.dart';
 import 'alerts_history_screen.dart';
+import 'evidence_management_screen.dart';
 import 'live_camera_screen.dart';
 import 'threat_reports_screen.dart';
+import 'camera_management_screen.dart';
 import 'video_detection_screen.dart';
 
 const _kBlue = Color(0xFF2979FF);
@@ -22,11 +25,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
   int _selectedIndex = 0;
 
   static const _navItems = [
-    _NavItem(icon: Icons.videocam_outlined,       label: 'Live Camera Feed'),
-    _NavItem(icon: Icons.history_outlined,         label: 'Alerts History'),
-    _NavItem(icon: Icons.assessment_outlined,      label: 'Threat Level Reports'),
-    _NavItem(icon: Icons.badge_outlined,           label: 'Manage Security Guards'),
-    _NavItem(icon: Icons.video_library_outlined,   label: 'Video Analysis'),
+    _NavItem(icon: Icons.videocam_outlined,        label: 'Live Camera Feed'),
+    _NavItem(icon: Icons.video_file_outlined,       label: 'Video Detection'),
+    _NavItem(icon: Icons.history_outlined,          label: 'Alerts History'),
+    _NavItem(icon: Icons.assessment_outlined,       label: 'Threat Level Reports'),
+    _NavItem(icon: Icons.badge_outlined,            label: 'Manage Security Guards'),
+    _NavItem(icon: Icons.photo_library_outlined,    label: 'Evidence Management'),
+    _NavItem(icon: Icons.camera_indoor_outlined,    label: 'Manage Cameras'),
   ];
 
   @override
@@ -58,10 +63,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
         index: _selectedIndex,
         children: [
           const LiveCameraScreen(),
+          const VideoDetectionScreen(),
           const AlertsHistoryScreen(),
           const ThreatReportsScreen(),
           ManageGuardsScreen(adminUser: widget.user),
-          const VideoDetectionScreen(),
+          const EvidenceManagementScreen(),
+          const CameraManagementScreen(),
         ],
       ),
     );
@@ -74,13 +81,31 @@ class _AdminDashboardState extends State<AdminDashboard> {
         children: [
           _buildDrawerHeader(),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              children: _navItems
-                  .asMap()
-                  .entries
-                  .map((e) => _buildNavTile(context, e.key, e.value))
-                  .toList(),
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('alerts')
+                  .snapshots(),
+              builder: (ctx, snap) {
+                final docs = snap.data?.docs ?? [];
+                final evidenceCount = docs.where((d) {
+                  final path =
+                      (d.data() as Map)['imagePath'] as String? ?? '';
+                  return path.trim().isNotEmpty;
+                }).length;
+                return ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  children: _navItems
+                      .asMap()
+                      .entries
+                      .map((e) => _buildNavTile(
+                            context, e.key, e.value,
+                            badge: e.key == 5 && evidenceCount > 0
+                                ? evidenceCount
+                                : null,
+                          ))
+                      .toList(),
+                );
+              },
             ),
           ),
           _buildLogoutTile(context),
@@ -133,7 +158,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
-  Widget _buildNavTile(BuildContext context, int index, _NavItem item) {
+  Widget _buildNavTile(BuildContext context, int index, _NavItem item,
+      {int? badge}) {
     final isSelected = _selectedIndex == index;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -160,6 +186,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
             fontSize: 14,
           ),
         ),
+        trailing: badge != null
+            ? Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _kBlue.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: _kBlue.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  '$badge',
+                  style: const TextStyle(
+                      color: _kBlue,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold),
+                ),
+              )
+            : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         onTap: () {
           setState(() => _selectedIndex = index);

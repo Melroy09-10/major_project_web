@@ -74,6 +74,45 @@ class PoseEstimator:
 
         return persons
 
+    def track(self, frame):
+        """
+        Track persons across frames using ByteTrack.
+        Returns same format as estimate() with optional 'person_id' key.
+        Falls back to estimate() if tracking unavailable.
+        """
+        try:
+            results = self.model.track(
+                frame, conf=POSE_CONFIDENCE, verbose=False,
+                imgsz=POSE_INFERENCE_SIZE, device=self._device,
+                persist=True, tracker='bytetrack.yaml',
+            )
+            persons = []
+            result = results[0]
+            if result.keypoints is None or result.boxes is None:
+                return persons
+
+            ids = result.boxes.id  # None until first track is established
+            for i in range(len(result.boxes)):
+                bbox  = result.boxes[i].xyxy[0].cpu().numpy().astype(int).tolist()
+                kpts  = result.keypoints[i].xy.cpu().numpy()[0]
+                confs = result.keypoints[i].conf
+                if confs is not None:
+                    confs = confs.cpu().numpy()[0]
+                else:
+                    confs = np.ones(17, dtype=np.float32)
+
+                person = {
+                    'bbox':        bbox,
+                    'keypoints':   kpts,
+                    'confidences': confs,
+                }
+                if ids is not None:
+                    person['person_id'] = int(ids[i])
+                persons.append(person)
+            return persons
+        except Exception:
+            return self.estimate(frame)
+
     def kpt(self, person, index):
         """
         Return (x, y, conf) for keypoint index, or None if not visible.

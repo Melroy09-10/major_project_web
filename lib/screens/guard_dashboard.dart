@@ -88,14 +88,15 @@ class _GuardDashboardState extends State<GuardDashboard> {
           final millis = int.tryParse(data['timestamp'] ?? '') ??
               DateTime.now().millisecondsSinceEpoch;
           _enqueue({
-            'threatLevel':    data['threatLevel'] ?? '',
-            'weaponType':     data['weaponType']  ?? '',
-            'cameraName':     data['cameraName']  ?? '',
-            'floor':          data['floor']        ?? '',
-            'camera':         data['camera']       ?? '',
-            'location':       data['location']     ?? '',
-            'timestamp':      data['timestamp']    ?? '',
-            'timestampMillis': millis,
+            'threatLevel':        data['threatLevel']        ?? '',
+            'weaponType':         data['weaponType']         ?? '',
+            'cameraName':         data['cameraName']         ?? '',
+            'floor':              data['floor']              ?? '',
+            'camera':             data['camera']             ?? '',
+            'location':           data['location']           ?? '',
+            'timestamp':          data['timestamp']          ?? '',
+            'timestampMillis':    millis,
+            'annotatedImageUrl':  data['annotatedImageUrl']  ?? '',
           });
         }
       });
@@ -1031,13 +1032,15 @@ class _AlertPopupState extends State<_AlertPopup>
 
   @override
   Widget build(BuildContext context) {
-    final threat   = widget.data['threatLevel'] as String? ?? '';
-    final weapon   = widget.data['weaponType']  as String? ?? '';
-    final floor    = widget.data['floor']       as String? ?? '';
-    final camera   = widget.data['camera']      as String? ?? '';
-    final location = widget.data['location']    as String? ?? '';
-    final ts       = widget.data['timestamp']   as String? ?? '';
-    final color    = _levelColor;
+    final threat        = widget.data['threatLevel']       as String? ?? '';
+    final weapon        = widget.data['weaponType']        as String? ?? '';
+    final floor         = widget.data['floor']             as String? ?? '';
+    final camera        = widget.data['camera']            as String? ?? '';
+    final location      = widget.data['location']          as String? ?? '';
+    final ts            = widget.data['timestamp']         as String? ?? '';
+    final imageUrl      = widget.data['annotatedImageUrl'] as String? ?? '';
+    final color         = _levelColor;
+    final hasImage      = imageUrl.isNotEmpty;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -1056,162 +1059,203 @@ class _AlertPopupState extends State<_AlertPopup>
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Header banner ────────────────────────────────────────────
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(18)),
-                border: Border(
-                    bottom: BorderSide(
-                        color: color.withValues(alpha: 0.4))),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    'WEAPON DETECTED',
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 3,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _fmt(ts),
-                    style: const TextStyle(
-                        color: Color(0xFF8B949E), fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-              child: Column(
-                children: [
-                  // ── Pulsing weapon icon ──────────────────────────────
-                  AnimatedBuilder(
-                    animation: _pulseAnim,
-                    builder: (_, child) => Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        color: color.withValues(
-                            alpha: 0.12 * _pulseAnim.value),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: color.withValues(
-                              alpha: 0.6 * _pulseAnim.value),
-                          width: 2,
-                        ),
-                      ),
-                      child: Icon(_weaponIcon,
-                          color: color, size: 46),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // ── Weapon type ──────────────────────────────────────
-                  Text(
-                    weapon.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // ── Threat level badge ───────────────────────────────
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(
-                          color: color.withValues(alpha: 0.6)),
-                    ),
-                    child: Text(
-                      '${threat.toUpperCase()} THREAT',
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Header banner ────────────────────────────────────────────
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(18)),
+                  border: Border(
+                      bottom: BorderSide(
+                          color: color.withValues(alpha: 0.4))),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'WEAPON DETECTED',
                       style: TextStyle(
                         color: color,
                         fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 3,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _fmt(ts),
+                      style: const TextStyle(
+                          color: Color(0xFF8B949E), fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+
+              // ── Annotated evidence image ──────────────────────────────
+              if (hasImage)
+                ClipRRect(
+                  borderRadius: BorderRadius.zero,
+                  child: Image.network(
+                    imageUrl,
+                    width: double.infinity,
+                    height: 200,
+                    fit: BoxFit.cover,
+                    loadingBuilder: (_, child, progress) => progress == null
+                        ? child
+                        : Container(
+                            height: 200,
+                            color: const Color(0xFF0D1117),
+                            child: const Center(
+                              child: CircularProgressIndicator(
+                                  color: _kRed, strokeWidth: 2),
+                            ),
+                          ),
+                    errorBuilder: (_, e, s) => Container(
+                      height: 80,
+                      color: const Color(0xFF161B22),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(Icons.broken_image_outlined,
+                              color: Color(0xFF484F58), size: 20),
+                          SizedBox(width: 8),
+                          Text('Image unavailable',
+                              style: TextStyle(
+                                  color: Color(0xFF8B949E), fontSize: 12)),
+                        ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                ),
 
-                  // ── Location details ─────────────────────────────────
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF161B22),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: const Color(0xFF30363D)),
-                    ),
-                    child: Column(
-                      children: [
-                        _PopupDetailRow(
-                            icon: Icons.layers_outlined,
-                            label: 'Floor',
-                            value: floor),
-                        const SizedBox(height: 10),
-                        _PopupDetailRow(
-                            icon: Icons.videocam_outlined,
-                            label: 'Camera',
-                            value: camera),
-                        const SizedBox(height: 10),
-                        _PopupDetailRow(
-                            icon: Icons.location_on_outlined,
-                            label: 'Location',
-                            value: location),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // ── Acknowledge button ───────────────────────────────
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.check_circle_outline,
-                          color: Colors.white, size: 20),
-                      label: const Text(
-                        'ACKNOWLEDGE',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.2,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                child: Column(
+                  children: [
+                    // ── Pulsing weapon icon (only when no image) ─────────
+                    if (!hasImage) ...[
+                      AnimatedBuilder(
+                        animation: _pulseAnim,
+                        builder: (_, child) => Container(
+                          width: 100,
+                          height: 100,
+                          decoration: BoxDecoration(
+                            color: color.withValues(
+                                alpha: 0.12 * _pulseAnim.value),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: color.withValues(
+                                  alpha: 0.6 * _pulseAnim.value),
+                              width: 2,
+                            ),
+                          ),
+                          child: Icon(_weaponIcon,
+                              color: color, size: 46),
                         ),
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: color,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
+                      const SizedBox(height: 20),
+                    ],
+
+                    // ── Weapon type ──────────────────────────────────────
+                    Text(
+                      weapon.toUpperCase(),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+
+                    // ── Threat level badge ───────────────────────────────
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(
+                            color: color.withValues(alpha: 0.6)),
+                      ),
+                      child: Text(
+                        '${threat.toUpperCase()} THREAT',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // ── Location details ─────────────────────────────────
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF161B22),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: const Color(0xFF30363D)),
+                      ),
+                      child: Column(
+                        children: [
+                          _PopupDetailRow(
+                              icon: Icons.layers_outlined,
+                              label: 'Floor',
+                              value: floor),
+                          const SizedBox(height: 10),
+                          _PopupDetailRow(
+                              icon: Icons.videocam_outlined,
+                              label: 'Camera',
+                              value: camera),
+                          const SizedBox(height: 10),
+                          _PopupDetailRow(
+                              icon: Icons.location_on_outlined,
+                              label: 'Location',
+                              value: location),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // ── Acknowledge button ───────────────────────────────
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.check_circle_outline,
+                            color: Colors.white, size: 20),
+                        label: const Text(
+                          'ACKNOWLEDGE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: color,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
